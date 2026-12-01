@@ -11,38 +11,25 @@ const PRODUCTS = {
   },
 };
 
-module.exports = async (req, res) => {
-  if (req.method === 'GET') {
-    const key = process.env.STRIPE_SECRET_KEY || '';
-    // Check for non-ASCII characters
-    const nonAscii = [];
-    for (let i = 0; i < key.length; i++) {
-      if (key.charCodeAt(i) > 127) {
-        nonAscii.push({ index: i, code: key.charCodeAt(i), char: key[i] });
-      }
-    }
-    return res.status(200).json({
-      length: key.length,
-      prefix: key.substring(0, 15),
-      suffix: key.substring(key.length - 5),
-      nonAscii,
-    });
-  }
+const ALLOWED_ORIGINS = ['https://silva.fomus.jp'];
 
+module.exports = async (req, res) => {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
   try {
-    const { product } = req.body;
+    const { product } = req.body || {};
 
-    if (!product || !PRODUCTS[product]) {
+    if (typeof product !== 'string' || !Object.prototype.hasOwnProperty.call(PRODUCTS, product)) {
       return res.status(400).json({ error: 'Invalid product' });
     }
 
     const item = PRODUCTS[product];
-    const origin = req.headers.origin || `https://${req.headers.host}`;
+    /* 戻り先URLはリクエストヘッダーから作らず、許可したオリジンだけを使う */
+    const reqOrigin = req.headers.origin;
+    const origin = ALLOWED_ORIGINS.includes(reqOrigin) ? reqOrigin : ALLOWED_ORIGINS[0];
 
     const body = [
       'payment_method_types[]=card',
@@ -72,7 +59,6 @@ module.exports = async (req, res) => {
       console.error('Stripe API error:', JSON.stringify(data));
       return res.status(response.status).json({
         error: 'Stripe error',
-        detail: data.error?.message || 'Unknown error',
       });
     }
 
@@ -81,7 +67,6 @@ module.exports = async (req, res) => {
     console.error('Error:', err.message);
     return res.status(500).json({
       error: 'Failed to create checkout session',
-      detail: err.message,
     });
   }
 };
